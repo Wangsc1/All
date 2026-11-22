@@ -2,7 +2,7 @@
 #!desc=替换 Google One AI 购买价格
 
 [Script]
-GeminiUltra = type=http-response, pattern=^https://one\.google\.com/ai\?.+, requires-body=true, timeout=10, script-path=https://raw.githubusercontent.com/Wangsc1/All/refs/heads/master/Gemini.js
+GeminiUltra = type=http-response, pattern=^https://one\.google\.com/ai\?.+, requires-body=true, timeout=10, script-path=https://raw.githubusercontent.com/Wangsc1/All/refs/heads/master/Scripts/Gemini.js
 
 [MITM]
 hostname = %APPEND% one.google.com
