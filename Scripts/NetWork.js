@@ -255,7 +255,7 @@ let content = ''
     sections.push(buildPanelSection('落地', maskIP(PROXY_IP) || '-', proxyDetails))
 
     title = policyName
-    content = sections.join('\n')
+    content = sections.join('\n\n')
     if (!isInteraction()) {
       content = `${content}\n\n更新 ${formatClockTime(new Date())}`
     }
