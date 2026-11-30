@@ -215,33 +215,50 @@ let content = ''
     if (PROXY_INFO) {
       PROXY_INFO = `\n${PROXY_INFO}`
     }
-    // 精简面板：重点信息卡片化，减少重复标签与大段灰字
-    const policyName = PROXY_POLICY.replace(/^(节点|代理策略):\s*/, '') || '直连'
-    // 保留位置、运营商及多接口查询结果，只调整三个 IP 标签
-    const directMeta = mergeLocationCarrier(maskAddr(CN_INFO))
-    const proxyMeta = translateLocation(mergeLocationCarrier(maskAddr(PROXY_INFO)))
+    const policyName = PROXY_POLICY.replace(/^(节点|代理策略):\s*/, '').trim() || '网络信息'
+    const directGeo = parseGeoBlock(maskAddr(CN_INFO))
+    const proxyGeo = parseGeoBlock(maskAddr(PROXY_INFO))
     const entranceLines = ENTRANCE.trim().split('\n').filter(Boolean)
-    const entranceIP = (entranceLines.shift() || '').replace(/^入口(?:¹|²)?:\s*/, '')
-    const entranceMeta = mergeLocationCarrier(maskAddr(entranceLines.join('\n')))
-    const cards = []
+    const entranceIP = (entranceLines.shift() || '').replace(/^入口(?:¹|²)?:\s*/, '').trim()
+    const entranceGeo = parseGeoBlock(maskAddr(entranceLines.join('\n')))
 
-    if (SSID.trim()) cards.push(`SSID: ${SSID.replace(/^SSID:\s*/, '').trim()}`)
-    if (LAN.trim()) cards.push(`LAN: ${LAN.replace(/^LAN:\s*/, '').trim()}`)
-
-    const ipRows = [
-      { label: '本机IP', ip: `${maskIP(CN_IP) || '-'}${CN_IPv6}`, meta: directMeta, extra: CN_POLICY.trim() },
-      entranceIP ? { label: '入口IP', ip: entranceIP, meta: entranceMeta, extra: '' } : null,
-      { label: '出口IP', ip: `${maskIP(PROXY_IP) || '-'}${PROXY_IPv6}`, meta: proxyMeta, extra: PROXY_PRIVACY.trim() },
+    const sections = []
+    const localNet = [
+      SSID.trim() ? SSID.replace(/^SSID:\s*/, '').trim() : '',
+      LAN.trim() ? LAN.replace(/^LAN:\s*/, '').trim() : '',
     ].filter(Boolean)
-    const maxIPLength = Math.max(...ipRows.map(row => row.ip.length))
-    ipRows.forEach(row => {
-      const padding = '\u00a0'.repeat(maxIPLength - row.ip.length)
-      const meta = row.meta.replace(/^位置:\s*/, '')
-      cards.push([`${row.label}: ${row.ip}${padding}`, meta, row.extra].filter(Boolean).join(' · '))
-    })
+    if (localNet.length) {
+      sections.push(`▸ 网络  ${localNet.join(' · ')}`)
+    }
+
+    const directDetails = [
+      directGeo.summary,
+      CN_IPv6.trim() ? `IPv6 ${CN_IPv6.trim()}` : '',
+      CN_POLICY.trim(),
+      ...directGeo.extras,
+    ]
+    sections.push(buildPanelSection('本机', maskIP(CN_IP) || '-', directDetails))
+
+    if (entranceIP) {
+      sections.push(buildPanelSection('入口', entranceIP, [entranceGeo.summary, ...entranceGeo.extras]))
+    }
+
+    const proxyDetails = [
+      proxyGeo.summary,
+      PROXY_IPv6.trim() ? `IPv6 ${PROXY_IPv6.trim()}` : '',
+      ...proxyGeo.extras,
+      ...PROXY_PRIVACY.trim()
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean),
+    ]
+    sections.push(buildPanelSection('落地', maskIP(PROXY_IP) || '-', proxyDetails))
 
     title = policyName
-    content = `\n${stripIcons(cards.join('\n\n'))}`
+    content = sections.join('\n')
+    if (!isInteraction()) {
+      content = `${content}\n\n更新 ${formatClockTime(new Date())}`
+    }
 
     if (isTile()) {
       await notify('网络信息', '面板', '查询完成')
@@ -309,53 +326,119 @@ let content = ''
     }
   })
 
-function stripIcons(text = '') {
-  return String(text)
-    .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{24B6}-\u{24E9}]/gu, '')
-    .replace(/[\uFE0E\uFE0F\u200D]/g, '')
-    .replace(/^\s+|\s+$/g, '')
-    .replace(/ {2,}/g, ' ')
+function formatClockTime(date = new Date()) {
+  const pad = n => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-function translateLocation(info = '') {
-  return String(info)
-    .replace(/Sham Shui Po District/gi, '深水埗区')
-    .replace(/Shek Kip Mei/gi, '石硖尾')
-    .replace(/Kowloon/gi, '九龙')
-    .replace(/Hong Kong/gi, '香港')
+function buildPanelSection(label, ip, detailLines = []) {
+  const lines = [`▸ ${label}  ${ip || '-'}`]
+  detailLines
+    .map(line => String(line || '').trim())
+    .filter(Boolean)
+    .forEach(line => lines.push(`   ${line}`))
+  return lines.join('\n')
 }
 
-function mergeLocationCarrier(info = '') {
+function cleanLocation(raw = '') {
+  let text = String(raw || '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+
+  let flag = ''
+  const flagMatch = text.match(/^([\u{1F1E6}-\u{1F1FF}]{2})\s*/u)
+  if (flagMatch) {
+    flag = flagMatch[1]
+    text = text.slice(flagMatch[0].length).trim()
+  }
+
+  const countryMap = [
+    [/^Hong Kong\b/i, '香港'],
+    [/^Maca[ou]\b/i, '澳门'],
+    [/^Singapore\b/i, '新加坡'],
+    [/^Taiwan\b/i, '台湾'],
+    [/^Japan\b/i, '日本'],
+    [/^(?:South Korea|Republic of Korea)\b/i, '韩国'],
+    [/^United States\b/i, '美国'],
+    [/^United Kingdom\b/i, '英国'],
+    [/^Germany\b/i, '德国'],
+    [/^Netherlands\b/i, '荷兰'],
+    [/^France\b/i, '法国'],
+    [/^Canada\b/i, '加拿大'],
+    [/^Australia\b/i, '澳大利亚'],
+  ]
+  for (const [pattern, zh] of countryMap) {
+    text = text.replace(pattern, zh)
+  }
+
+  // 城市型地区（香港/澳门/新加坡）去掉冗长的英文区县或重复地名
+  const cityStateMatch = text.match(/^(香港|澳门|新加坡)(?:\s+.*)?$/)
+  if (cityStateMatch) {
+    text = cityStateMatch[1]
+  } else {
+    const tokens = text.split(/\s+/).filter(Boolean)
+    const deduped = []
+    for (const token of tokens) {
+      const prev = deduped[deduped.length - 1]
+      if (!prev) {
+        deduped.push(token)
+        continue
+      }
+      const normPrev = prev.replace(/(?:省|市|区|都|府|县|特别行政区)$/, '')
+      const normCurr = token.replace(/(?:省|市|区|都|府|县|特别行政区)$/, '')
+      if (normPrev === normCurr) {
+        if (token.length < prev.length) deduped[deduped.length - 1] = token
+        continue
+      }
+      deduped.push(token)
+    }
+    text = deduped.join(' ')
+  }
+
+  return [flag, text].filter(Boolean).join(' ').trim()
+}
+
+function splitTrailingCarrier(location = '', carrier = '') {
+  let loc = String(location || '').replace(/\s+/g, ' ').trim()
+  let isp = String(carrier || '').replace(/\s+/g, ' ').trim()
+  if (!isp && loc) {
+    const m = loc.match(/^(.*?)\s+((?:中国)?(?:电信|联通|移动|广电|铁通|教育网|鹏博士|长城宽带))$/)
+    if (m) {
+      loc = m[1].trim()
+      isp = m[2].trim()
+    }
+  }
+  return { location: loc, carrier: isp }
+}
+
+function parseGeoBlock(info = '') {
   const groups = {}
   const extras = []
-  String(info)
+  String(info || '')
     .split('\n')
     .map(line => line.trim())
     .filter(Boolean)
     .forEach(line => {
       const match = line.match(/^(位置|运营商)([¹²]?):\s*(.*)$/)
-      if (!match) return extras.push(line)
+      if (!match) {
+        extras.push(line)
+        return
+      }
       const suffix = match[2] || ''
       groups[suffix] = groups[suffix] || {}
-      groups[suffix][match[1]] = match[3]
+      if (!groups[suffix][match[1]]) {
+        groups[suffix][match[1]] = match[3].trim()
+      }
     })
-  const locationValues = Object.keys(groups).map(suffix => groups[suffix]['位置']).filter(Boolean)
-  const carrierValues = Object.keys(groups).map(suffix => groups[suffix]['运营商']).filter(Boolean)
-  // 入口第二组（通常为广州 / Chinanet）不在面板展示
-  const locations = [...new Set(locationValues)].slice(0, 1).join('')
-  const carriers = [...new Set(carrierValues)].slice(0, 1).join('')
-  const mergedValue = [locations, carriers].filter(Boolean).join(' · ')
-  const merged = mergedValue ? [`位置: ${mergedValue}`] : []
-  return merged.concat(extras).join('\n').trim()
-}
 
-function compactInfo(info = '') {
-  return info
-    .replace(/\n+/g, ' · ')
-    .replace(/(?:位置|运营商)(?:¹|²)?:\s*/g, '')
-    .replace(/\s*·\s*/g, '  ·  ')
-    .trim()
+  // 入口/多源接口仅取最准确的一组，避免 ¹/² 重复堆叠
+  const primaryGroup = groups[''] || groups['¹'] || groups['²'] || {}
+  const fallbackGroup = groups['²'] || groups['¹'] || {}
+  const rawLocation = primaryGroup['位置'] || fallbackGroup['位置'] || ''
+  const rawCarrier = primaryGroup['运营商'] || fallbackGroup['运营商'] || ''
+  const { location, carrier } = splitTrailingCarrier(rawLocation, rawCarrier)
+  const cleanedLocation = cleanLocation(location)
+  const summary = [cleanedLocation, carrier].filter(Boolean).join(' · ')
+  return { summary, extras }
 }
 
 function escapeHTML(text = '') {
@@ -367,11 +450,14 @@ function escapeHTML(text = '') {
 }
 
 function renderPanelHTML(text = '') {
-  const blocks = text.split(/\n\n+/).filter(Boolean)
+  const blocks = String(text || '')
+    .split(/\n(?=▸ )|\n\n+/)
+    .map(block => block.trim())
+    .filter(Boolean)
   const cards = blocks
     .map((block, index) => {
       const lines = block.split('\n').filter(Boolean)
-      const heading = escapeHTML(lines.shift() || '')
+      const heading = escapeHTML((lines.shift() || '').replace(/^▸\s*/, ''))
       const details = lines.map(line => `<div class="meta">${escapeHTML(line.trim())}</div>`).join('')
       return `<section class="card card-${index}"><div class="heading">${heading}</div>${details}</section>`
     })
