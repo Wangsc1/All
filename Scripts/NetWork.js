@@ -257,7 +257,7 @@ let content = ''
     title = policyName
     content = sections.join('\n\n')
     if (!isInteraction()) {
-      content = `${content}\n\n更新 ${formatClockTime(new Date())}`
+      content = `${content}\n\n   更新 ${formatClockTime(new Date())}`
     }
 
     if (isTile()) {
