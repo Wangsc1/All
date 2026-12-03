@@ -58,7 +58,7 @@ function createG1MappingConfig(store) {
         title: "土区 20TB · 1989.99 里拉记录",
         description: "旧 iOS 20TB 编号；公开记录报价为 1989.99 里拉，实际金额与周期查看 App Store。",
         rules: [
-          { match: "exact", from: "g1.ios.20tb.m.v2", to: "g1.ios.20tb.m", enabled: true }
+          { match: "exact", from: "g1.ios.20tb.m.v2", to: "com.google.one.20tb.m", enabled: true }
         ]
       },
       {
@@ -66,7 +66,7 @@ function createG1MappingConfig(store) {
         title: "土区 30TB · 2949.99 里拉记录",
         description: "旧 iOS 30TB 编号；公开记录曾调起 2949.99 里拉报价，实际金额与周期查看 App Store。",
         rules: [
-          { match: "exact", from: "g1.ios.30tb.ai.pro.m", to: "g1.ios.30tb.m", enabled: true }
+          { match: "exact", from: "g1.ios.30tb.ai.pro.m", to: "com.google.one.30tb.m", enabled: true }
         ]
       },
       {
